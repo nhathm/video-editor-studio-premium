@@ -1,0 +1,4 @@
+{
+  "_doc": "Pro (private) packs, NOT exported to the public repos. ADR 047: only assets whose licence allows redistribution (CC0, CC BY, OFL\u2026) may be committed here, each with its source. Assets with an unknown licence or 'do not redistribute' terms stay in the owner's workspace (custom/, library/).",
+  "packs": {}
+}

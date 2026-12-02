@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# One-time setup on the user's machine (macOS, Linux, Windows Git Bash): a private Python venv in
+# ~/.nve/venv with nve's packages. Never writes into the nve install folder. Prints what is still
+# missing (ffmpeg, Node) with the command to install it; it does not run admin commands itself.
+set -e
+VENV="$HOME/.nve/venv"
+PYBIN="$(command -v python3.12 || command -v python3.11 || command -v python3 || command -v python || true)"
+if [ -z "$PYBIN" ]; then
+  echo "Python 3.10+ is missing. macOS: brew install python@3.12 | Ubuntu: sudo apt install python3 python3-venv | Windows: winget install Python.Python.3.12"
+  exit 1
+fi
+"$PYBIN" - <<'EOF' || { echo "Python 3.10+ is required ($PYBIN is older)."; exit 1; }
+import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)
+EOF
+if [ ! -d "$VENV" ]; then
+  mkdir -p "$HOME/.nve"
+  "$PYBIN" -m venv "$VENV"
+fi
+VPY="$VENV/bin/python"; [ -x "$VPY" ] || VPY="$VENV/Scripts/python.exe"
+"$VPY" -m pip install -q --upgrade pip >/dev/null 2>&1 || true
+# The install root: the repo / plugin (skills/nve/bin -> ../../..) or the cloud bundle (bin -> ..).
+SKILL_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
+for r in "$SKILL_DIR/../.." "$SKILL_DIR"; do [ -f "$r/core/nve/__init__.py" ] && { NVE_ROOT="$(cd "$r" && pwd -P)"; break; }; done
+# Pinned versions with hashes (ADR 049). A computer the pinned wheels do not support (e.g. macOS 12, or an
+# Intel Mac on macOS 13) gets the newest versions that do, as before the pins.
+pinned() {  # pinned <lock file> <package>...
+  "$VPY" -m pip install -q --require-hashes -r "$1" 2>/dev/null && return 0
+  echo "NOTE pinned versions are not available for this computer; installing the newest compatible ones."
+  shift; "$VPY" -m pip install -q "$@"
+}
+pinned "$NVE_ROOT/core/requirements.txt" numpy pillow opencv-python-headless jsonschema
+# Reference style (`nve ref`, editions with pro/python). `nve update-ytdlp` gets the newest yt-dlp when a site changed.
+if [ -d "$NVE_ROOT/pro/python" ]; then
+  pinned "$NVE_ROOT/pro/python/requirements-ref.txt" yt-dlp || echo "WARNING yt-dlp could not be installed: reference links will need the file instead."
+fi
+echo "Python venv ready: $VENV"
+
+missing=0
+. "$(dirname "$0")/ffmpeg-path.sh"; nve_ffmpeg_path || true
+has_libass() { ffmpeg -hide_banner -filters 2>/dev/null | grep -q " subtitles "; }
+# macOS with Homebrew: ffmpeg 9+ from the plain formula has no libass, so install ffmpeg-full (no admin rights;
+# keg-only, nve finds it). Done here because nve-setup runs once, when the user asked to set nve up.
+if [ "$(uname -s 2>/dev/null)" = "Darwin" ] && command -v brew >/dev/null 2>&1 && \
+   { ! command -v ffmpeg >/dev/null 2>&1 || ! has_libass; }; then
+  echo "Installing ffmpeg-full with Homebrew (ffmpeg with subtitles support; a few minutes the first time)..."
+  brew install ffmpeg-full >/dev/null 2>&1 || brew install ffmpeg-full || true
+  nve_ffmpeg_path || true
+fi
+if ! command -v ffmpeg >/dev/null 2>&1; then
+  missing=1
+  echo "MISSING ffmpeg (required). macOS: brew install ffmpeg-full | Ubuntu: sudo apt install ffmpeg | Windows: winget install Gyan.FFmpeg"
+elif ! has_libass; then
+  echo "WARNING ffmpeg has no libass (subtitles filter): macOS: brew install ffmpeg-full | Ubuntu: sudo apt install ffmpeg | Windows: winget install Gyan.FFmpeg"
+fi
+if ! command -v node >/dev/null 2>&1 || [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -lt 22 ]; then
+  echo "OPTIONAL Node.js >= 22 (HyperFrames: animated emoji, nicer motion, whisper, AI green-screen matte)."
+  echo "         macOS: brew install node | Ubuntu: see nodesource / nvm | Windows: winget install OpenJS.NodeJS.LTS"
+fi
+# Workspace = the folder Claude Code was opened in (the user's empty "Video Editor" folder, say), so
+# videos, projects and keys live where they chose. Home folder or the nve install folder -> ~/nve-studio.
+HERE="$(pwd -P)"
+case "$HERE/" in
+  "$NVE_ROOT/"*) WS="$HOME/nve-studio" ;;
+  *) if [ "$HERE" = "$(cd "$HOME" && pwd -P)" ]; then WS="$HOME/nve-studio"; else WS="$HERE"; fi ;;
+esac
+d="$HERE"   # already inside a workspace (e.g. a project folder)? keep that one
+while [ "$d" != "/" ] && [ -n "$d" ]; do
+  if [ -f "$d/studio.json" ] || [ -f "$d/studio.yaml" ]; then WS="$d"; break; fi
+  d="$(dirname "$d")"
+done
+bash "$(dirname "$0")/nve" init "$WS" >/dev/null && echo "Workspace ready: $WS"
+[ $missing -eq 0 ] && echo "Done. Next time open this folder in Claude Code and type /nve."

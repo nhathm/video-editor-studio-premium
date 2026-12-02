@@ -1,0 +1,11 @@
+{
+  "name": "nve-studio",
+  "owner": {"name": "nhathm"},
+  "plugins": [
+    {
+      "name": "nve",
+      "source": {"source": "github", "repo": "nhathm/video-editor-studio-premium", "ref": "v1.0.8"},
+      "description": "Storyboard-driven video editing with /nve. Installs the current release tag."
+    }
+  ]
+}
