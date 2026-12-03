@@ -29,7 +29,7 @@ def test_ref_analyze_and_clean(synth, tmp_path, monkeypatch):
 
 
 def test_download_never_uses_cookies_and_explains_blocks(tmp_path, monkeypatch):
-    from nve_pro import download
+    from nve import download
     from nve import util
     calls = []
 
@@ -134,6 +134,32 @@ def test_voice_clone_save_say_flow(tmp_path, monkeypatch):
     tr = json.loads((prj.path / got["transcript"]).read_text())
     assert [w["text"] for w in tr["words"]] == ["Xin", "chào", "các", "bạn,", "mình", "là", "Rio."]
     assert tr["words"][-1]["end"] <= 2.0 + 1e-6 and voice.say(ws, "giong-rio", "Hai.", prj=prj)["id"] == "vo2"
+
+
+def test_voice_script_said_one_way_shown_another():
+    from nve_pro.voice import align_script, caption_words, split_script
+    spoken, groups = split_script("Giao lưu {pích cơ bôn|pickleball}, của {câu lạc bộ|CLB} {ờ|} nhé!")
+    assert spoken == "Giao lưu pích cơ bôn, của câu lạc bộ ờ nhé!"
+    words = caption_words(groups, align_script(spoken, [], 10.0))
+    assert [w["text"] for w in words] == ["Giao", "lưu", "pickleball,", "của", "CLB", "nhé!"]
+    by = {w["text"]: w for w in words}
+    step = 10.0 / 11   # 11 spoken words spread evenly (no timing by ear)
+    assert by["pickleball,"]["start"] == pytest.approx(2 * step, abs=1e-3)
+    assert by["pickleball,"]["end"] == pytest.approx(5 * step, abs=1e-3)   # spans "pích cơ bôn,"
+    assert by["nhé!"]["start"] == pytest.approx(10 * step, abs=1e-3)       # "ờ" said but not shown
+    with pytest.raises(NveError, match="Unclosed"):
+        split_script("Giao lưu {pích cơ bôn pickleball")
+
+
+def test_voice_bright_keeps_formants_and_runs(tmp_path):
+    from nve_pro import voice
+    assert "formant=preserved" in voice.bright_filter(True) and "tempo=1.06" in voice.bright_filter(True)
+    assert "asetrate" in voice.bright_filter(False)
+    wav = tmp_path / "v.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:d=2:r=48000", str(wav)], check=True)
+    voice.brighten(wav)
+    from nve.util import duration
+    assert duration(wav) == pytest.approx(2 / 1.06, abs=0.05)
 
 
 def test_voice_align_script_keeps_script_text():

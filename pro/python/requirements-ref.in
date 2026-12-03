@@ -1,3 +1,0 @@
-# yt-dlp for `nve ref` (Pro). Pinned like everything else; `nve update-ytdlp` upgrades it on request,
-# because video sites change faster than nve releases (ADR 049).
-yt-dlp

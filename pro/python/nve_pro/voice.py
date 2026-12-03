@@ -11,6 +11,12 @@ Voices live in the workspace (they are the user's, never in the install folder):
                                  sample.wav (a test sentence), meta.json ({"name", "created", "source"})
 `say` writes <project>/voice/<id>.wav and a word transcript at analysis/transcripts/<id>.json whose text is the
 script itself (timings from the transcribe chain, aligned with difflib), ready for tracks.audio kind "voice".
+
+The script can say a word one way and show it another: `{pích cơ bôn|pickleball}` is spoken as "pích cơ bôn" and
+captioned as "pickleball" (one caption word over the three spoken ones); `{câu lạc bộ|CLB}` likewise.
+`--bright` makes the voice livelier after synthesis (VieNeu has no emotion control): pitch up 1.5 semitones with
+the formants kept, tempo x1.06, a presence lift at 3.5 kHz and light compression. It runs before the voice-over is
+timed by ear, so the transcript matches the processed sound.
 """
 from __future__ import annotations
 
@@ -34,6 +40,7 @@ VENV = Path.home() / ".nve" / "tts-venv"
 WORKER = Path(__file__).with_name("tts_worker.py")
 NEW = "_new"
 MIN_REF, MAX_REF = 3.0, 15.0   # seconds of the user's voice to learn from (the engine keeps up to 8 s)
+BRIGHT = {"semitones": 1.5, "tempo": 1.06, "presence_hz": 3500, "presence_db": 3.0}
 SAMPLE_TEXT = "Xin chào, đây là giọng nói được tạo lại từ đoạn ghi âm của bạn. Bạn nghe thử xem có giống không nhé."
 
 
@@ -210,6 +217,74 @@ def align_script(script: str, heard: list[dict], total: float) -> list[dict]:
             for t, (s, e) in zip(toks, times)]
 
 
+MARKUP = re.compile(r"\{([^{}|]*)\|([^{}]*)\}(\S*)|(\S+)")
+
+
+def split_script(text: str) -> tuple[str, list[tuple[list[str], list[str]]]]:
+    """The spoken text and, per piece of the script, (spoken tokens, caption tokens). `{a|b}` is said as `a` and
+    shown as `b`; punctuation right after the brace belongs to both."""
+    groups = []
+    for m in MARKUP.finditer(text):
+        if m.group(4) is not None:
+            if "{" in m.group(4) or "}" in m.group(4):
+                raise NveError(f"Unclosed {{spoken|shown}} near '{m.group(4)}': write it as {{pích cơ bôn|pickleball}}.")
+            groups.append(([m.group(4)], [m.group(4)]))
+            continue
+        said, shown, tail = m.group(1).split(), m.group(2).split(), m.group(3)
+        if not said:
+            raise NveError("A {spoken|shown} pair has nothing to say before the |.")
+        groups.append((said[:-1] + [said[-1] + tail], shown[:-1] + [shown[-1] + tail] if shown else []))
+    return " ".join(t for g in groups for t in g[0]), groups
+
+
+def caption_words(groups: list[tuple[list[str], list[str]]], spoken: list[dict]) -> list[dict]:
+    """Timed caption words from the timed spoken words: a {said|shown} pair spans its spoken words (shown words
+    share that span evenly); an empty `shown` drops them from the captions."""
+    out, i = [], 0
+    for said, shown in groups:
+        n = len([t for t in said if _key(t)])
+        span = spoken[i:i + n]
+        i += n
+        if not span or not shown:
+            continue
+        if said == shown:
+            out.extend(span)
+            continue
+        a, b = span[0]["start"], span[-1]["end"]
+        step = (b - a) / len(shown)
+        out.extend({"type": "word", "text": t, "start": round(a + k * step, 3), "end": round(a + (k + 1) * step, 3)}
+                   for k, t in enumerate(shown))
+    return out
+
+
+def _has_rubberband() -> bool:
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True)
+    return any(ln.split()[1:2] == ["rubberband"] for ln in r.stdout.splitlines())
+
+
+def bright_filter(rubberband: bool = True) -> str:
+    """ffmpeg filter for a livelier take. Without librubberband the pitch shift moves the formants too (slightly
+    chipmunk), so it is halved."""
+    b = BRIGHT
+    if rubberband:
+        shift = f"rubberband=pitch={2 ** (b['semitones'] / 12):.5f}:tempo={b['tempo']}:formant=preserved:pitchq=quality"
+    else:
+        ratio = 2 ** (b["semitones"] / 2 / 12)
+        shift = f"asetrate=48000*{ratio:.5f},aresample=48000,atempo={b['tempo'] / ratio:.5f}"
+    return (f"{shift},equalizer=f={b['presence_hz']}:t=q:w=1:g={b['presence_db']},"
+            "acompressor=threshold=-18dB:ratio=3:attack=5:release=80:makeup=1.5")
+
+
+def brighten(wav: Path) -> None:
+    rb = _has_rubberband()
+    if not rb:
+        log("ffmpeg has no rubberband filter: --bright uses a plain pitch shift (half as much)")
+    tmp = wav.with_suffix(".bright.wav")
+    run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-af", "aresample=48000," + bright_filter(rb), "-ar", "48000",
+         "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
+    os.replace(tmp, wav)
+
+
 def _loudnorm(wav: Path) -> None:
     """Same level as the cut's own sound (-14 LUFS): the compose engines mix clips as they are."""
     tmp = wav.with_suffix(".norm.wav")
@@ -226,24 +301,31 @@ def _next_id(prj_path: Path) -> str:
 
 
 def say(ws: Path, voice: str, text: str, prj=None, ctx=None, vid: str | None = None, out: str | None = None,
-        language: str = "vi") -> dict:
+        language: str = "vi", bright: bool = False) -> dict:
     """Speak `text` with a saved voice. With a project: <project>/voice/<id>.wav + its word transcript and the
     tracks.audio entry to add; without: just the wav at `out`."""
     text = " ".join(text.split())
     if not text:
         raise NveError("Nothing to say: the text is empty.")
+    spoken, groups = split_script(text)
+    if not spoken:
+        raise NveError("Nothing to say: the text is empty.")
     vdir = find(ws, voice)
     if prj is None:
         dst = Path(out or f"{slug(voice)}-{int(time.time())}.wav").expanduser().resolve()
         dst.parent.mkdir(parents=True, exist_ok=True)
-        _worker({"action": "say", "voice": str(vdir / "voice.json"), "text": text, "out": str(dst)})
-        return {"ok": True, "out": str(dst), "duration": round(duration(dst), 2)}
+        _worker({"action": "say", "voice": str(vdir / "voice.json"), "text": spoken, "out": str(dst)})
+        if bright:
+            brighten(dst)
+        return {"ok": True, "out": str(dst), "duration": round(duration(dst), 2), "bright": bright}
     vid = vid or _next_id(prj.path)
     if not re.fullmatch(r"[A-Za-z0-9_-]+", vid):
         raise NveError("The id may only use letters, digits, - and _.")
     wav = prj.path / "voice" / f"{vid}.wav"
     wav.parent.mkdir(parents=True, exist_ok=True)
-    _worker({"action": "say", "voice": str(vdir / "voice.json"), "text": text, "out": str(wav)})
+    _worker({"action": "say", "voice": str(vdir / "voice.json"), "text": spoken, "out": str(wav)})
+    if bright:
+        brighten(wav)
     _loudnorm(wav)
     total = duration(wav)
     tr_rel = f"analysis/transcripts/{vid}.json"
@@ -260,9 +342,10 @@ def say(ws: Path, voice: str, text: str, prj=None, ctx=None, vid: str | None = N
             heard = load_raw_words(tmp)
         except NveError as e:
             log(f"timing the voice-over by ear failed ({e}); spreading the words evenly")
-    words = align_script(text, heard, total)
-    dump_json(tr, {"engine": "vieneu+" + ("aligned" if heard else "even"), "language_code": language, "text": text,
-                   "voice": voice, "words": words})
+    words = caption_words(groups, align_script(spoken, heard, total))
+    shown = " ".join(w["text"] for w in words)
+    dump_json(tr, {"engine": "vieneu+" + ("aligned" if heard else "even"), "language_code": language, "text": shown,
+                   "spoken": spoken, "voice": voice, "bright": bright, "words": words})
     return {"ok": True, "id": vid, "asset": f"voice/{vid}.wav", "transcript": tr_rel, "duration": round(total, 2),
-            "timed_by_ear": bool(heard),
+            "timed_by_ear": bool(heard), "bright": bright,
             "track": {"kind": "voice", "asset": f"voice/{vid}.wav", "transcript": tr_rel, "at": 0, "volume": 1}}

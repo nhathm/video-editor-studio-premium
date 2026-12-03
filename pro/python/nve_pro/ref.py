@@ -10,7 +10,8 @@ import shutil
 from pathlib import Path
 
 from nve.analyze import beat, shots as AS
-from nve_pro import download, sheets
+from nve import download
+from nve_pro import sheets
 from nve.paths import NveError
 from nve.project import Project
 from nve.util import VIDEO_EXT, dump_json, load_data, log, media_info

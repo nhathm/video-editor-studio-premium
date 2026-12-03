@@ -29,8 +29,12 @@ Saved voices stay on this computer, in the workspace; the next videos reuse them
 ## Voice-over from a script
 
 1. Agree on the script with the user (short sentences, numbers and brand names written the way they are said).
+   A word said one way and shown another goes in braces: `{pích cơ bôn|pickleball}`, `{câu lạc bộ|CLB}` (spoken
+   before `|`, captioned after; `{ờ|}` is said but not captioned). Never merge transcript words by hand.
 2. `nve voice say --project <p> --voice "<name>" --text "<script>"` (long scripts: `--text-file`). It writes
-   the speech, its captions timing and returns `track`, `duration`. Several parts (one per scene) → one `say`
+   the speech, its captions timing and returns `track`, `duration`. The user wants it livelier / more upbeat →
+   add `--bright` (pitch +1.5 semitones keeping the voice's character, a bit faster, clearer); the engine has no
+   emotion control, so this is the only knob besides re-cloning from a livelier recording. Several parts (one per scene) → one `say`
    each (`vo1`, `vo2`, …).
 3. Add `track` to `tracks.audio` with `at` = the output second where it starts. Make the video ranges cover
    the speech (picture length ≥ voice end); with photos, hold each photo for its sentence. Set the clips' own

@@ -2,6 +2,12 @@
 
 Pro-only changes (this folder is not exported). Same version numbers as the main CHANGELOG.
 
+## 1.0.9 — 2026-12-03
+- `nve voice say --bright`: a livelier take of a cloned voice (pitch +1.5 semitones keeping the formants, tempo
+  x1.06, presence EQ, light compression), applied before the voice-over is timed so captions match.
+- A voice-over script can say a word one way and caption it another: `{pích cơ bôn|pickleball}`,
+  `{câu lạc bộ|CLB}`.
+
 ## 1.0.8 — 2026-12-01
 - No Pro-only changes (asset libraries and the removal of the Pixabay SFX are in the main CHANGELOG).
 
