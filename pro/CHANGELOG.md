@@ -2,6 +2,9 @@
 
 Pro-only changes (this folder is not exported). Same version numbers as the main CHANGELOG.
 
+## 1.0.10 — 2026-12-03
+- No Pro-only changes (Windows install guide is in the main CHANGELOG).
+
 ## 1.0.9 — 2026-12-03
 - `nve voice say --bright`: a livelier take of a cloned voice (pitch +1.5 semitones keeping the formants, tempo
   x1.06, presence EQ, light compression), applied before the voice-over is timed so captions match.
