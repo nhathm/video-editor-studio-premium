@@ -2,6 +2,9 @@
 
 Pro-only changes (this folder is not exported). Same version numbers as the main CHANGELOG.
 
+## 1.0.11 — 2026-12-04
+- No Pro-only changes (render tags and colour fixes are in the main CHANGELOG).
+
 ## 1.0.10 — 2026-12-03
 - No Pro-only changes (Windows install guide is in the main CHANGELOG).
 
