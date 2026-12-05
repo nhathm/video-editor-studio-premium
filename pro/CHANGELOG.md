@@ -2,6 +2,9 @@
 
 Pro-only changes (this folder is not exported). Same version numbers as the main CHANGELOG.
 
+## 1.0.13 — 2026-12-05
+- No Pro-only changes (transcript changes are in the main CHANGELOG).
+
 ## 1.0.12 — 2026-12-05
 - No Pro-only changes (skill routing and workspace CLAUDE.md are in the main CHANGELOG).
 
