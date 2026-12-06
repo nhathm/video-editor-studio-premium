@@ -2,6 +2,16 @@
 
 Pro-only changes (this folder is not exported). Same version numbers as the main CHANGELOG.
 
+## Unreleased
+- Better green screen on the Mac: a new keyer (`ibk`) gives finer hair without a green fringe and runs about
+  twice as fast as before (0.25 s per 1080p frame). Windows and claude.ai keep the current keyer.
+- Background removal without a green screen on the Mac: `"style.key": {"enabled": true, "mode": "matte"}` puts
+  the person from an ordinary room or street clip on a new background (MatAnyone 2, installed on first use,
+  about 0.6 s per frame; Apple Vision and HyperFrames as fallbacks). Pro only: MatAnyone 2 is non-commercial.
+- Moving scenes behind a keyed person (Pro and Premium): a video background, one scene per part with
+  cross-fades, and person motion as layer effects (bob, sway, drift, pulse, edge fade) with a "float" preset
+  for a flying look. Guide: pro/skills/scenes.md.
+
 ## 1.0.13 — 2026-12-05
 - No Pro-only changes (transcript changes are in the main CHANGELOG).
 
